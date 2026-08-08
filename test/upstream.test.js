@@ -49,3 +49,21 @@ test('无认证头时不发送 authorization', async () => {
     server.close();
   }
 });
+
+test('提供 xApiKey 时转发 x-api-key 头', async () => {
+  const { server, port, requests } = await startMock();
+  try {
+    await callUpstream({
+      upstreamUrl: `http://127.0.0.1:${port}/`,
+      authorization: 'Bearer token123',
+      xApiKey: 'sk-abc-123',
+      body: {},
+      stream: false,
+      timeoutMs: 5000,
+    });
+    assert.equal(requests[0].headers['x-api-key'], 'sk-abc-123');
+    assert.equal(requests[0].headers.authorization, 'Bearer token123');
+  } finally {
+    server.close();
+  }
+});

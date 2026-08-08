@@ -9,11 +9,12 @@ export class UpstreamError extends Error {
   }
 }
 
-export async function callUpstream({ upstreamUrl, authorization, body, stream, timeoutMs }) {
+export async function callUpstream({ upstreamUrl, authorization, xApiKey, body, stream, timeoutMs }) {
   const headers = {
     'content-type': 'application/json',
   };
   if (authorization) headers.authorization = authorization;
+  if (xApiKey) headers['x-api-key'] = xApiKey;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

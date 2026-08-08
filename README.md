@@ -54,3 +54,11 @@ bash scripts/smoke.sh   # 冒烟验证
 - 工具调用（function calling），含流式 `input_json_delta`
 - 系统提示词透传
 - 错误映射为 Anthropic 错误格式
+
+## 已知限制
+
+- `/v1/messages/count_tokens` 未实现（返回 404）——若 Claude Code 流程调用它会降级或报错。
+- 上游超时（`UPSTREAM_TIMEOUT_MS`）只覆盖响应头，不覆盖流式响应体中途停顿。
+- 多模态暂不支持：请求或 tool_result 中出现 image 内容块会返回明确错误。
+- 服务器只监听 `127.0.0.1`；认证同时支持透传 `Authorization` 与 `x-api-key`（取决于 Claude Code 的认证方式）。
+- 健康检查端点：`GET /healthz`。

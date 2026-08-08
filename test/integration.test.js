@@ -5,7 +5,9 @@ import { createServer as createHttp } from 'node:http';
 import { createServer } from '../src/server.js';
 
 function startMockUpstream() {
+  const seenHeaders = [];
   const server = createHttp((req, res) => {
+    seenHeaders.push(req.headers);
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
@@ -36,7 +38,7 @@ function startMockUpstream() {
   });
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () =>
-      resolve({ server, url: `http://127.0.0.1:${server.address().port}/chat/completions` }));
+      resolve({ server, url: `http://127.0.0.1:${server.address().port}/chat/completions`, seenHeaders }));
   });
 }
 
@@ -68,6 +70,7 @@ test('端到端：流式工具调用 + 认证透传', async () => {
     assert.match(text, /"stop_reason":"tool_use"/);
     assert.match(text, /"usage"/);
     assert.match(text, /event: message_stop/);
+    assert.equal(upstream.seenHeaders[0]?.authorization, 'Bearer upstream-key');
   } finally {
     app.close();
     upstream.server.close();

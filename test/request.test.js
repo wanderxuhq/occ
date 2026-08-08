@@ -41,6 +41,24 @@ test('user image 块 → 抛 UnsupportedContentError', () => {
   assert.throws(() => convertRequest(req), UnsupportedContentError);
 });
 
+test('tool_result 内容含 image 块 → 抛 UnsupportedContentError', () => {
+  const req = {
+    model: 'm',
+    messages: [{
+      role: 'user',
+      content: [{
+        type: 'tool_result',
+        tool_use_id: 'call_1',
+        content: [
+          { type: 'text', text: 'ok' },
+          { type: 'image', source: { type: 'base64', data: 'x' } },
+        ],
+      }],
+    }],
+  };
+  assert.throws(() => convertRequest(req), UnsupportedContentError);
+});
+
 test('user tool_result → role=tool 消息', () => {
   const req = {
     model: 'm',

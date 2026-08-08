@@ -123,6 +123,9 @@ function toolResultToString(block) {
   const content = block.content;
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
+    if (content.some((c) => c.type === 'image')) {
+      throw new UnsupportedContentError('多模态暂不支持：收到 image 内容块');
+    }
     return content.map((c) => (c.type === 'text' ? c.text : '')).join('');
   }
   return String(content ?? '');

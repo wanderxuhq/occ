@@ -50,6 +50,7 @@ export function createServer(config) {
       upstreamRes = await callUpstream({
         upstreamUrl: config.upstreamUrl,
         authorization,
+        xApiKey: req.headers['x-api-key'],
         body: openaiReq,
         stream: isStream,
         timeoutMs: config.upstreamTimeoutMs,
@@ -78,6 +79,15 @@ export function createServer(config) {
       'content-type': 'text/event-stream',
       'cache-control': 'no-cache',
       connection: 'keep-alive',
+    });
+
+    let clientGone = false;
+    res.on('error', () => {});
+    req.on('close', () => {
+      if (!res.writableEnded) {
+        clientGone = true;
+        try { upstreamRes.body?.cancel(); } catch { /* ignore */ }
+      }
     });
 
     const messageId = `msg_${Date.now().toString(36)}`;
@@ -109,10 +119,18 @@ export function createServer(config) {
         res.write(formatSse(evt.event, { type: evt.event, ...evt.data }));
       }
       if (!ended) {
-        res.write(formatSse('message_stop', { type: 'message_stop' }));
-        res.end();
+        if (clientGone) {
+          res.end();
+        } else {
+          res.write(formatSse('message_stop', { type: 'message_stop' }));
+          res.end();
+        }
       }
     } catch (err) {
+      if (clientGone) {
+        res.end();
+        return;
+      }
       res.write(formatSse('error', { type: 'error', error: { type: 'api_error', message: err.message } }));
       res.end();
     }

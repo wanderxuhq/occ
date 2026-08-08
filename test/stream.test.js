@@ -77,3 +77,31 @@ test('usage 块合并进 message_delta', async () => {
   const md = events.find((e) => e.event === 'message_delta');
   assert.deepEqual(md.data.usage, { input_tokens: 5, output_tokens: 3 });
 });
+
+test('独立 include_usage 块（choices 为空）合并进 message_delta', async () => {
+  const chunks = [
+    { id: 'x', model: 'm', choices: [{ index: 0, delta: { content: 'hi' }, finish_reason: null }] },
+    { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+    { choices: [], usage: { prompt_tokens: 7, completion_tokens: 4 } },
+    '[DONE]',
+  ];
+  const events = await toEvents(chunks);
+  const md = events.find((e) => e.event === 'message_delta');
+  assert.equal(md.data.delta.stop_reason, 'end_turn');
+  assert.deepEqual(md.data.usage, { input_tokens: 7, output_tokens: 4 });
+});
+
+test('文本-工具-文本交错时 content_block_stop 按升序发出', async () => {
+  const chunks = [
+    { id: 'x', model: 'm', choices: [{ index: 0, delta: { content: 'first' }, finish_reason: null }] },
+    { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'f', arguments: '{}' } }] }, finish_reason: null }] },
+    { choices: [{ index: 0, delta: { content: 'second' }, finish_reason: null }] },
+    { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+    '[DONE]',
+  ];
+  const events = await toEvents(chunks);
+  const stops = events.filter((e) => e.event === 'content_block_stop').map((e) => e.data.index);
+  assert.deepEqual(stops, [0, 1, 2]); // 文本0早停 → 工具1 → 文本2，收尾按 [1,2] 升序
+  const md = events.find((e) => e.event === 'message_delta');
+  assert.equal(md.data.delta.stop_reason, 'end_turn');
+});

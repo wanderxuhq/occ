@@ -5,7 +5,7 @@ import { createServer } from './src/server.js';
 const config = loadConfig();
 const server = createServer(config);
 
-server.listen(config.port, () => {
+server.listen(config.port, '127.0.0.1', () => {
   console.log(`occ converter listening on http://127.0.0.1:${config.port}`);
   console.log(`upstream: ${config.upstreamUrl}`);
 });
