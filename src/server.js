@@ -1,6 +1,6 @@
 // src/server.js
 import { createServer as httpCreateServer } from 'node:http';
-import { convertRequest, UnsupportedContentError } from './convert/request.js';
+import { convertRequest } from './convert/request.js';
 import { convertResponse } from './convert/response.js';
 import { convertStream } from './convert/stream.js';
 import { toAnthropicError } from './convert/errors.js';
@@ -62,10 +62,16 @@ export function createServer(config) {
     }
 
     if (!isStream) {
-      const upstreamJson = await upstreamRes.json();
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(convertResponse(upstreamJson)));
-      return;
+      try {
+        const upstreamJson = await upstreamRes.json();
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(convertResponse(upstreamJson)));
+        return;
+      } catch {
+        res.writeHead(502, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'upstream returned invalid JSON' } }));
+        return;
+      }
     }
 
     res.writeHead(200, {
@@ -92,13 +98,19 @@ export function createServer(config) {
     }));
 
     try {
+      let ended = false;
       for await (const evt of convertStream(sseDataIterator(parseSSE(upstreamRes.body)))) {
         if (evt.event === 'message_stop') {
+          ended = true;
           res.write(formatSse('message_stop', { type: 'message_stop' }));
           res.end();
           return;
         }
         res.write(formatSse(evt.event, { type: evt.event, ...evt.data }));
+      }
+      if (!ended) {
+        res.write(formatSse('message_stop', { type: 'message_stop' }));
+        res.end();
       }
     } catch (err) {
       res.write(formatSse('error', { type: 'error', error: { type: 'api_error', message: err.message } }));
