@@ -108,6 +108,11 @@ test('tool_choice 映射：tool+name → function', () => {
   assert.deepEqual(convertRequest(req).tool_choice, { type: 'function', function: { name: 'read_file' } });
 });
 
+test('tool_choice 映射：auto → auto', () => {
+  const req = { model: 'm', messages: [], tool_choice: { type: 'auto' } };
+  assert.equal(convertRequest(req).tool_choice, 'auto');
+});
+
 test('stop_sequences → stop；stream 加 stream_options', () => {
   const req = { model: 'm', messages: [], stop_sequences: ['x'], stream: true };
   const out = convertRequest(req);

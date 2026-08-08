@@ -138,5 +138,8 @@ function convertToolChoice(choice) {
   if (choice && choice.type === 'any') {
     return 'required';
   }
+  if (choice && choice.type === 'auto') {
+    return 'auto';
+  }
   return choice;
 }
