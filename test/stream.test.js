@@ -20,7 +20,7 @@ test('纯文本流', async () => {
   const events = await toEvents(chunks);
   const types = events.map((e) => e.event);
   assert.deepEqual(types, ['content_block_start', 'content_block_delta', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop']);
-  assert.equal(events[0].data.type, 'text');
+  assert.equal(events[0].data.content_block.type, 'text');
   assert.equal(events[0].data.index, 0);
   assert.equal(events[1].data.delta.type, 'text_delta');
   assert.equal(events[1].data.delta.text, 'hel');
@@ -38,9 +38,9 @@ test('工具调用流：arguments 碎片 + 按 index 识别', async () => {
   ];
   const events = await toEvents(chunks);
   const start = events.find((e) => e.event === 'content_block_start');
-  assert.equal(start.data.type, 'tool_use');
-  assert.equal(start.data.id, 'call_1');
-  assert.equal(start.data.name, 'read_file');
+  assert.equal(start.data.content_block.type, 'tool_use');
+  assert.equal(start.data.content_block.id, 'call_1');
+  assert.equal(start.data.content_block.name, 'read_file');
   const deltas = events.filter((e) => e.event === 'content_block_delta');
   assert.equal(deltas.length, 2);
   assert.equal(deltas[0].data.delta.type, 'input_json_delta');

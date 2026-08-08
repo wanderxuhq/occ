@@ -40,7 +40,7 @@ export async function* convertStream(events) {
     if (delta.content) {
       if (textBlockIndex === null) {
         textBlockIndex = contentIndex++;
-        yield { event: 'content_block_start', data: { type: 'text', index: textBlockIndex, text: '' } };
+        yield { event: 'content_block_start', data: { index: textBlockIndex, content_block: { type: 'text', text: '' } } };
       }
       yield { event: 'content_block_delta', data: { index: textBlockIndex, delta: { type: 'text_delta', text: delta.content } } };
     }
@@ -59,7 +59,7 @@ export async function* convertStream(events) {
         state.started = true;
         yield {
           event: 'content_block_start',
-          data: { type: 'tool_use', index: state.anthropicIndex, id: state.id, name: tc.function?.name ?? '' },
+          data: { index: state.anthropicIndex, content_block: { type: 'tool_use', id: state.id, name: tc.function?.name ?? '' } },
         };
       }
       if (tc.function?.arguments != null) {
