@@ -191,6 +191,11 @@ test('stop_sequences → stop；stream 加 stream_options', () => {
   assert.deepEqual(out.stream_options, { include_usage: true });
 });
 
+test('top_k 透传给 OpenAI', () => {
+  const req = { model: 'm', messages: [], top_k: 5 };
+  assert.equal(convertRequest(req).top_k, 5);
+});
+
 test('剥离 Anthropic 专属字段并透传 model', () => {
   const req = { model: 'claude-sonnet-5', messages: [], metadata: { a: 1 }, thinking: { type: 'enabled' }, service_tier: 'x' };
   const out = convertRequest(req);

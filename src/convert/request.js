@@ -38,6 +38,7 @@ export function convertRequest(anthropicReq) {
   if (anthropicReq.stop_sequences != null) out.stop = anthropicReq.stop_sequences;
   if (anthropicReq.temperature != null) out.temperature = anthropicReq.temperature;
   if (anthropicReq.top_p != null) out.top_p = anthropicReq.top_p;
+  if (anthropicReq.top_k != null) out.top_k = anthropicReq.top_k;
 
   if (anthropicReq.stream === true) {
     out.stream = true;

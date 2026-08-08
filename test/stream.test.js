@@ -27,6 +27,7 @@ test('纯文本流', async () => {
   assert.equal(events[2].data.delta.text, 'lo');
   const md = events.find((e) => e.event === 'message_delta');
   assert.equal(md.data.delta.stop_reason, 'end_turn');
+  assert.equal(md.data.delta.stop_sequence, null);
 });
 
 test('工具调用流：arguments 碎片 + 按 index 识别', async () => {
@@ -91,6 +92,77 @@ test('独立 include_usage 块（choices 为空）合并进 message_delta', asyn
   assert.deepEqual(md.data.usage, { input_tokens: 7, output_tokens: 4 });
 });
 
+test('流中出现 error chunk 时转 event:error 并终止', async () => {
+  const chunks = [
+    { id: 'x', model: 'm', choices: [{ index: 0, delta: { content: 'hi' }, finish_reason: null }] },
+    { error: { type: 'overloaded_error', message: 'Overloaded' } },
+    { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+    '[DONE]',
+  ];
+  const events = await toEvents(chunks);
+  const errEvent = events.find((e) => e.event === 'error');
+  assert.ok(errEvent, '应发出 error 事件');
+  assert.equal(errEvent.data.type, 'error');
+  assert.equal(errEvent.data.error.type, 'overloaded_error');
+  assert.equal(errEvent.data.error.message, 'Overloaded');
+  // error 后不再发 message_delta / message_stop
+  const last = events[events.length - 1];
+  assert.equal(last.event, 'error');
+});
+
+test('usage 块早到（内容块未关）时 message_delta 仍排在 content_block_stop 之后', async () => {
+  const chunks = [
+    { id: 'x', model: 'm', choices: [{ index: 0, delta: { content: 'hi' }, finish_reason: null }] },
+    { choices: [], usage: { prompt_tokens: 3, completion_tokens: 1 } }, // usage 块在 finish 前早到
+    { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+    '[DONE]',
+  ];
+  const events = await toEvents(chunks);
+  const mdIdx = events.findIndex((e) => e.event === 'message_delta');
+  const lastStopIdx = [...events.keys()].reverse().find((i) => events[i].event === 'content_block_stop');
+  assert.ok(mdIdx !== -1, '应发出 message_delta');
+  assert.ok(lastStopIdx !== -1 && mdIdx > lastStopIdx, 'message_delta 必须排在最后一个 content_block_stop 之后');
+  const md = events[mdIdx];
+  assert.deepEqual(md.data.usage, { input_tokens: 3, output_tokens: 1 });
+});
+
+test('error chunk 前已开的内容块先关闭再发 error', async () => {
+  const chunks = [
+    { id: 'x', model: 'm', choices: [{ index: 0, delta: { content: 'partial' }, finish_reason: null }] },
+    { error: { type: 'overloaded_error', message: 'Overloaded' } },
+    '[DONE]',
+  ];
+  const events = await toEvents(chunks);
+  const types = events.map((e) => e.event);
+  assert.deepEqual(types, ['content_block_start', 'content_block_delta', 'content_block_stop', 'error']);
+  const errEvent = events[events.length - 1];
+  assert.equal(errEvent.event, 'error');
+  assert.equal(errEvent.data.error.type, 'overloaded_error');
+});
+
+test('流中 error chunk 无 error 字段时用默认 api_error', async () => {
+  const chunks = [
+    { error: { message: 'boom' } },
+    '[DONE]',
+  ];
+  const events = await toEvents(chunks);
+  const errEvent = events.find((e) => e.event === 'error');
+  assert.equal(errEvent.data.error.type, 'api_error');
+  assert.equal(errEvent.data.error.message, 'boom');
+});
+
+test('流自然结束（无 [DONE] 无 finish_reason）时补发 content_block_stop', async () => {
+  const chunks = [
+    { id: 'x', model: 'm', choices: [{ index: 0, delta: { content: 'partial' }, finish_reason: null }] },
+  ];
+  const events = await toEvents(chunks);
+  const types = events.map((e) => e.event);
+  // 先关掉未完成的内容块，再补 message_delta，保证事件序列完整
+  assert.deepEqual(types, ['content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta']);
+  const md = events.find((e) => e.event === 'message_delta');
+  assert.equal(md.data.delta.stop_reason, 'end_turn');
+});
+
 test('文本-工具-文本交错时 content_block_stop 按升序发出', async () => {
   const chunks = [
     { id: 'x', model: 'm', choices: [{ index: 0, delta: { content: 'first' }, finish_reason: null }] },
@@ -104,4 +176,5 @@ test('文本-工具-文本交错时 content_block_stop 按升序发出', async (
   assert.deepEqual(stops, [0, 1, 2]); // 文本0早停 → 工具1 → 文本2，收尾按 [1,2] 升序
   const md = events.find((e) => e.event === 'message_delta');
   assert.equal(md.data.delta.stop_reason, 'end_turn');
+  assert.equal(md.data.delta.stop_sequence, null);
 });

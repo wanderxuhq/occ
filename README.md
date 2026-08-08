@@ -18,6 +18,7 @@ Claude Code ──(Anthropic格式)──► occ ──(OpenAI格式)──► O
 | `PORT` | `8787` | 本地监听端口 |
 | `OPENAI_BASE_URL` | `https://opencode.ai/zen/go/v1` | 上游 OpenAI 兼容端点基址，自动拼 `/chat/completions` |
 | `UPSTREAM_TIMEOUT_MS` | `300000` | 上游请求超时（毫秒） |
+| `MAX_BODY_BYTES` | `10485760` | 请求体大小上限（字节），超限返回 413 |
 
 ## 运行
 

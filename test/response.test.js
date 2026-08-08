@@ -19,6 +19,7 @@ test('纯文本响应', () => {
   assert.equal(out.usage.input_tokens, 10);
   assert.equal(out.usage.output_tokens, 5);
   assert.equal(out.model, 'deepseek-v4-flash');
+  assert.equal(out.stop_sequence, null);
 });
 
 test('工具调用响应', () => {
@@ -66,8 +67,11 @@ test('arguments 解析失败 → input 空对象', () => {
 test('mapFinishReason 映射', () => {
   assert.equal(mapFinishReason('stop'), 'end_turn');
   assert.equal(mapFinishReason('tool_calls'), 'tool_use');
+  assert.equal(mapFinishReason('function_call'), 'tool_use');
   assert.equal(mapFinishReason('length'), 'max_tokens');
-  assert.equal(mapFinishReason('content_filter'), 'stop');
+  assert.equal(mapFinishReason('content_filter'), 'refusal');
+  assert.equal(mapFinishReason('stop_sequence'), 'stop_sequence');
+  assert.equal(mapFinishReason('model_context_window_exceeded'), 'model_context_window_exceeded');
   assert.equal(mapFinishReason('weird'), 'end_turn');
 });
 

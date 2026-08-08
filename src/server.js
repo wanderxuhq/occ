@@ -1,9 +1,16 @@
 // src/server.js
 import { createServer as httpCreateServer } from 'node:http';
+
+export class BodyTooLargeError extends Error {
+  constructor() {
+    super('request body too large');
+    this.name = 'BodyTooLargeError';
+  }
+}
 import { convertRequest } from './convert/request.js';
 import { convertResponse } from './convert/response.js';
 import { convertStream } from './convert/stream.js';
-import { toAnthropicError } from './convert/errors.js';
+import { toAnthropicError, toAnthropicErrorFromBody } from './convert/errors.js';
 import { parseSSE } from './sse.js';
 import { callUpstream } from './upstream.js';
 
@@ -26,10 +33,17 @@ export function createServer(config) {
 
     let anthropicReq;
     try {
-      anthropicReq = JSON.parse(await readBody(req));
-    } catch {
-      res.writeHead(400, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Invalid JSON body' } }));
+      anthropicReq = JSON.parse(await readBody(req, config.maxBodyBytes));
+    } catch (err) {
+      const tooLarge = err instanceof BodyTooLargeError;
+      res.writeHead(tooLarge ? 413 : 400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        type: 'error',
+        error: {
+          type: tooLarge ? 'request_too_large' : 'invalid_request_error',
+          message: tooLarge ? 'Request body too large' : 'Invalid JSON body',
+        },
+      }));
       return;
     }
 
@@ -65,6 +79,13 @@ export function createServer(config) {
     if (!isStream) {
       try {
         const upstreamJson = await upstreamRes.json();
+        // 部分兼容后端在 200 的 body 里返回 { error: {...} }，须识别而非当成功响应
+        if (upstreamJson?.error != null) {
+          const { statusCode, body } = toAnthropicErrorFromBody(upstreamJson.error);
+          res.writeHead(statusCode, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(body));
+          return;
+        }
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify(convertResponse(upstreamJson)));
         return;
@@ -144,11 +165,33 @@ async function* sseDataIterator(parseIter) {
   }
 }
 
-function readBody(req) {
+function readBody(req, maxBytes) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    let size = 0;
+    let done = false;
+    const fail = (err) => {
+      if (done) return;
+      done = true;
+      req.off('data', onData);
+      req.on('data', () => {}); // 丢弃剩余数据，让连接自然走完，客户端才能收到 413 响应
+      req.resume();
+      reject(err);
+    };
+    const onData = (c) => {
+      size += c.length;
+      if (maxBytes != null && size > maxBytes) {
+        fail(new BodyTooLargeError());
+        return;
+      }
+      chunks.push(c);
+    };
+    req.on('data', onData);
+    req.on('end', () => {
+      if (done) return;
+      done = true;
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
     req.on('error', reject);
   });
 }

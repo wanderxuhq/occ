@@ -7,6 +7,7 @@ export async function* convertStream(events) {
   let textBlockIndex = null; // 当前文本块 index，null = 未开启
   let lastFinishReason = null;
   let deltaEmitted = false;
+  let pendingUsage = null; // 独立的 include_usage 块，待内容块关闭后随 message_delta 发出
   const toolCalls = new Map(); // openaiIndex -> { anthropicIndex, id, started }
 
   function* closeTextBlock() {
@@ -29,8 +30,12 @@ export async function* convertStream(events) {
   function* maybeEmitMessageDelta(usage) {
     if (deltaEmitted) return;
     deltaEmitted = true;
-    const md = { type: 'message_delta', delta: { stop_reason: mapFinishReason(lastFinishReason ?? 'stop') } };
-    if (usage) md.usage = convertUsage(usage);
+    const md = {
+      type: 'message_delta',
+      delta: { stop_reason: mapFinishReason(lastFinishReason ?? 'stop'), stop_sequence: null },
+    };
+    const u = usage ?? pendingUsage;
+    if (u) md.usage = convertUsage(u);
     yield { event: 'message_delta', data: md };
   }
 
@@ -44,9 +49,30 @@ export async function* convertStream(events) {
     const chunk = typeof evt === 'string' ? dataToJSON(evt) : evt;
     if (!chunk || typeof chunk !== 'object') continue;
 
-    // 独立的 include_usage 块：choices 为空数组但带 usage
+    // 上游以流式 chunk 形式返回错误（部分后端在 200 SSE 里发 error JSON）。
+    // 转成 Anthropic 标准 event: error 并终止，不继续消费后续 chunk。
+    if (chunk.error != null) {
+      // 先关掉已开的内容块，否则 SDK 会因 "open content blocks" 报错
+      yield* closeAllBlocks();
+      const err = chunk.error;
+      yield {
+        event: 'error',
+        data: {
+          type: 'error',
+          error: {
+            type: typeof err.type === 'string' ? err.type : 'api_error',
+            message: typeof err.message === 'string' ? err.message : 'upstream stream error',
+          },
+        },
+      };
+      return;
+    }
+
+    // 独立的 include_usage 块：choices 为空数组但带 usage。
+    // 不立即发 message_delta——若内容块还开着，立即发会违反 message_delta 必须在
+    // 所有 content_block_stop 之后的规范（部分后端会早到）。暂存到流结束点统一发。
     if (chunk.usage && !(Array.isArray(chunk.choices) && chunk.choices.length > 0)) {
-      yield* maybeEmitMessageDelta(chunk.usage);
+      pendingUsage = chunk.usage;
       continue;
     }
 
@@ -96,6 +122,8 @@ export async function* convertStream(events) {
       if (chunk.usage) yield* maybeEmitMessageDelta(chunk.usage);
     }
   }
-  // 流自然结束（未收到 [DONE]）时兜底补发 message_delta
+  // 流自然结束（未收到 [DONE]）时兜底：先关掉未完成的内容块，再补发 message_delta，
+  // 否则 SDK 会因 "open content blocks" 报错
+  yield* closeAllBlocks();
   yield* maybeEmitMessageDelta(null);
 }

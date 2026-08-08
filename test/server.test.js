@@ -10,8 +10,8 @@ async function startMockUpstream(handler) {
   return { server, url: `http://127.0.0.1:${server.address().port}/chat/completions` };
 }
 
-function startApp(upstreamUrl) {
-  const server = createApp({ upstreamUrl, upstreamTimeoutMs: 5000, port: 0 });
+function startApp(upstreamUrl, overrides = {}) {
+  const server = createApp({ upstreamUrl, upstreamTimeoutMs: 5000, port: 0, ...overrides });
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port }));
   });
@@ -87,6 +87,7 @@ test('流式往返', async () => {
     assert.match(res.headers.get('content-type'), /text\/event-stream/);
     const text = await res.text();
     assert.match(text, /event: message_start/);
+    assert.match(text, /"stop_sequence":null/);
     assert.match(text, /event: content_block_start/);
     assert.match(text, /event: content_block_delta/);
     assert.match(text, /"type":"text_delta"/);
@@ -113,6 +114,52 @@ test('后端 401 错误映射', async () => {
     const body = await res.json();
     assert.equal(body.type, 'error');
     assert.equal(body.error.message, 'Invalid API key');
+  } finally {
+    server.close();
+    upstream.server.close();
+  }
+});
+
+test('请求体超过 maxBodyBytes 返回 413', async () => {
+  const upstream = await startMockUpstream((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({
+      id: 'x',
+      model: 'm',
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'hi' } }],
+      usage: {},
+    }));
+  });
+  const { server, port } = await startApp(upstream.url, { maxBodyBytes: 100 });
+  try {
+    const res = await post(port, '/v1/messages', { model: 'm', messages: [], big: 'x'.repeat(1000) });
+    assert.equal(res.status, 413);
+    const body = await res.json();
+    assert.equal(body.type, 'error');
+    assert.equal(body.error.type, 'request_too_large');
+  } finally {
+    server.close();
+    upstream.server.close();
+  }
+});
+
+test('上游 200 但 body 含 error 字段时返回错误而非空消息', async () => {
+  const upstream = await startMockUpstream((req, res) => {
+    res.statusCode = 200;
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ error: { message: 'upstream rejected', type: 'invalid_request_error' } }));
+  });
+  const { server, port } = await startApp(upstream.url);
+  try {
+    const res = await post(port, '/v1/messages', {
+      model: 'm',
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(body.type, 'error');
+    assert.equal(body.error.type, 'invalid_request_error');
+    assert.equal(body.error.message, 'upstream rejected');
   } finally {
     server.close();
     upstream.server.close();
