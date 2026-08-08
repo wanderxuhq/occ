@@ -77,6 +77,59 @@ test('user tool_result → role=tool 消息', () => {
   assert.equal(out.messages[0].content, 'result text');
 });
 
+test('user 消息 text 与 tool_result 混排时 tool 消息排在 user 文本之前', () => {
+  const req = {
+    model: 'm',
+    messages: [
+      {
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: 'call_1', name: 'read_file', input: { path: '/a' } }],
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: '顺便看下这个' },
+          { type: 'tool_result', tool_use_id: 'call_1', content: 'file content' },
+        ],
+      },
+    ],
+  };
+  const out = convertRequest(req);
+  assert.equal(out.messages[1].role, 'tool');
+  assert.equal(out.messages[1].tool_call_id, 'call_1');
+  assert.equal(out.messages[2].role, 'user');
+  assert.equal(out.messages[2].content, '顺便看下这个');
+});
+
+test('并行工具调用：assistant 多 tool_use 跟随同序 tool 响应', () => {
+  const req = {
+    model: 'm',
+    messages: [
+      {
+        role: 'assistant',
+        content: [
+          { type: 'tool_use', id: 'call_1', name: 'f1', input: {} },
+          { type: 'tool_use', id: 'call_2', name: 'f2', input: {} },
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: 'call_1', content: 'r1' },
+          { type: 'tool_result', tool_use_id: 'call_2', content: 'r2' },
+        ],
+      },
+    ],
+  };
+  const out = convertRequest(req);
+  assert.equal(out.messages[0].role, 'assistant');
+  assert.equal(out.messages[0].tool_calls.length, 2);
+  assert.equal(out.messages[1].role, 'tool');
+  assert.equal(out.messages[1].tool_call_id, 'call_1');
+  assert.equal(out.messages[2].role, 'tool');
+  assert.equal(out.messages[2].tool_call_id, 'call_2');
+});
+
 test('assistant 文本与 tool_use → content + tool_calls', () => {
   const req = {
     model: 'm',

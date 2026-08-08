@@ -112,10 +112,13 @@ function convertUser(msg) {
     }
   }
   const messages = [];
+  // OpenAI 要求：assistant 的 tool_calls 必须被紧随其后的 tool 消息响应。
+  // 因此同一条 user 消息里 text 与 tool_result 混排时，tool 消息必须排在
+  // user 文本之前，否则后端会报 "tool_calls must be followed by tool messages"。
+  messages.push(...toolResults);
   if (textChunks.length > 0) {
     messages.push({ role: 'user', content: textChunks.join('') });
   }
-  messages.push(...toolResults);
   return messages;
 }
 
